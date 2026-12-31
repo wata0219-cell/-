@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>LEGEND QUEST 3D - Kingdom Update</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#172331;color:#fff;font-family:system-ui,sans-serif;touch-action:none}#game{position:fixed;inset:0}canvas{display:block}
+#top{position:fixed;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;gap:6px;pointer-events:none}.panel{background:#101820d9;border:1px solid #ffffff40;border-radius:12px;padding:7px 10px;font-size:12px;backdrop-filter:blur(5px)}
+#mission{position:fixed;top:57px;left:8px;background:#101820c9;border-radius:10px;padding:7px 10px;font-size:11px;max-width:65%}
+#menu{position:fixed;top:57px;right:8px;display:flex;gap:5px;pointer-events:auto}button{border:1px solid #ffffff80;background:#18354beF;color:#fff;border-radius:11px;padding:9px 11px;font-weight:700;font-size:12px;box-shadow:0 3px 10px #0006}button:active{transform:scale(.96)}#menus{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(330px,88vw);background:#101820f2;border:1px solid #ffffff55;border-radius:16px;padding:14px;display:none;z-index:5;max-height:70vh;overflow:auto}#menus h3{margin:0 0 9px}#menus button{margin:4px}.row{display:flex;gap:6px;flex-wrap:wrap}
+#controls{position:fixed;bottom:12px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 12px;gap:8px}.stickbox{display:flex;flex-direction:column;align-items:center;gap:3px}.stick{width:108px;height:108px;border-radius:50%;border:2px solid #ffffff85;background:#dceeff24;position:relative;touch-action:none}.knob{position:absolute;left:29px;top:29px;width:46px;height:46px;border-radius:50%;background:#eaf5ffb8;border:2px solid #fff;pointer-events:none}.small{font-size:10px;text-shadow:0 1px 4px #000}.right{display:flex;align-items:end;gap:8px}#actionBtns{display:flex;flex-direction:column;gap:6px}#attack{background:#a52b26;min-width:78px;min-height:56px;font-size:15px}#status{position:fixed;left:50%;bottom:137px;transform:translateX(-50%);font-size:12px;background:#101820c9;padding:6px 10px;border-radius:9px;white-space:nowrap}
+@media(min-width:750px){.stick{width:130px;height:130px}.knob{left:38px;top:38px;width:50px;height:50px}#controls{padding:0 30px}.panel{font-size:14px}}
+</style></head><body><div id="game"></div>
+<div id="top"><div class="panel">❤️ <b id="hp">100</b>　🪙 <b id="gold">0</b>　⚔️ <b id="weapon">鉄の剣</b></div><div class="panel">STAGE <b id="stage">1</b></div></div>
+<div id="mission">目的：街の外にいるスライムを倒そう</div>
+<div id="menu"><button id="stageBtn">🗺 ステージ</button><button id="weaponBtn">⚔ 武器</button><button id="townBtn">🏘 街へ</button></div>
+<div id="menus"><h3 id="menuTitle">メニュー</h3><div id="menuContent"></div><button id="close">閉じる</button></div>
+<div id="status">左：移動　右：視点操作</div>
+<div id="controls"><div class="stickbox"><div class="stick" id="move"><div class="knob"></div></div><div class="small">移動</div></div><div class="right"><div class="stickbox"><div class="stick" id="look"><div class="knob"></div></div><div class="small">視点移動</div></div><div id="actionBtns"><button id="view">👁 視点切替</button><button id="attack">⚔ 攻撃</button><button id="heal">🧪 回復</button></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script><script>
+(()=>{
+const root=document.getElementById('game');if(!window.THREE){root.innerHTML='3Dの読み込みに失敗しました。インターネット接続を確認してね。';return;}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bc9e5);scene.fog=new THREE.Fog(0x9bc9e5,45,145);
+const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,260),renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;root.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdff2ff,0x46513a,1.7));let sun=new THREE.DirectionalLight(0xffedce,2.3);sun.position.set(-30,50,25);sun.castShadow=true;scene.add(sun);
+const M=(c,r=.8,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const mats={grass:M(0x527e42),path:M(0xb89a70),wood:M(0x65432d),stone:M(0x777d82),roof:M(0x7d3d32),skin:M(0xc99069),cloth:M(0x24568c),leather:M(0x463329),steel:M(0x9eabb8,.28,.75),gold:M(0xc9a34d,.3,.7)};
+let ground=new THREE.Mesh(new THREE.PlaneGeometry(240,240),mats.grass);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const world=new THREE.Group();scene.add(world);let hero=new THREE.Group();scene.add(hero);let yaw=0,pitch=-.13,third=true,hp=100,gold=0,stage=1,weaponIndex=1,inTown=false,enemyObjects=[],currentEnemy=null;
+function mesh(parent,geo,mat,x,y,z,sx=1,sy=1,sz=1){let o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function box(parent,w,h,d,mat,x,y,z){return mesh(parent,new THREE.BoxGeometry(w,h,d),mat,x,y,z)}
+function makeHumanoid(parent,kind='hero'){
+ let g=new THREE.Group();parent.add(g);let isHero=kind==='hero',armor=isHero?M(0x245a91):M(0x553d2c),skin=M(isHero?0xd7a47e:0x6b9b58),pants=M(isHero?0x303b4c:0x33452d),hair=M(isHero?0x33251d:0x263c2b);
+ mesh(g,new THREE.CapsuleGeometry(.32,.68,5,10),armor,0,1.15,0,.95,1,.72);
+ mesh(g,new THREE.SphereGeometry(.31,20,16),skin,0,2.02,0,.9,1,.85);
+ mesh(g,new THREE.SphereGeometry(.33,18,12),hair,0,2.22,-.04,1,.55,.9);
+ // layered chest armor and belt
+ mesh(g,new THREE.BoxGeometry(.57,.42,.46),isHero?M(0x315f8c,.55,.25):M(0x536b45),0,1.35,.02);
+ mesh(g,new THREE.BoxGeometry(.62,.12,.5),M(0x493329),0,1.02,0);
+ for(let s of [-1,1]){
+  mesh(g,new THREE.CapsuleGeometry(.115,.52,4,8),armor,s*.42,1.32,0);
+  mesh(g,new THREE.SphereGeometry(.13,12,10),skin,s*.42,1.02,.03);
+  mesh(g,new THREE.CapsuleGeometry(.14,.55,4,8),pants,s*.17,.48,0);
+  mesh(g,new THREE.BoxGeometry(.3,.16,.48),M(0x292c33),s*.17,.12,.08);
+  mesh(g,new THREE.SphereGeometry(.055,12,10),M(0xf4e5c8),s*.115,2.05,.265);
+  mesh(g,new THREE.SphereGeometry(.025,10,8),M(0x1c2026),s*.115,2.05,.29);
+ }
+ // shoulder plates
+ for(let s of [-1,1])mesh(g,new THREE.SphereGeometry(.2,14,10),isHero?M(0x788b9d,.4,.5):M(0x49613a),s*.43,1.65,0,1,.65,1);
+ return g;
+}
+let heroModel=makeHumanoid(hero,'hero');hero.position.set(0,0,5);
+let weaponGroup=new THREE.Group();hero.add(weaponGroup);
+function equipWeapon(i){weaponGroup.clear();weaponIndex=i;let data=weapons[i];document.getElementById('weapon').textContent=data.name;let blade=mesh(weaponGroup,new THREE.BoxGeometry(data.width,data.length,.09),data.mat,0,data.length*.5,0);blade.rotation.z=-.15;mesh(weaponGroup,new THREE.CylinderGeometry(.055,.055,.42,10),M(0x57351f),0,-.12,0);mesh(weaponGroup,new THREE.BoxGeometry(.45,.08,.12),M(0xc2a04c,.4,.7),0,-.02,0);weaponGroup.position.set(.48,1.25,.25);weaponGroup.rotation.z=-.4;}
+const weapons=[{name:'木の剣',damage:18,length:.85,width:.12,mat:M(0x986a3c)},{name:'鉄の剣',damage:28,length:1.08,width:.13,mat:M(0xb9c7d4,.25,.8)},{name:'炎の大剣',damage:45,length:1.3,width:.24,mat:M(0xe05b2b,.3,.55)},{name:'王家の剣',damage:65,length:1.25,width:.16,mat:M(0xe3c45b,.2,.85)}];equipWeapon(1);
+function tree(x,z,s=1){let t=new THREE.Group();world.add(t);mesh(t,new THREE.CylinderGeometry(.18*s,.25*s,1.5*s,8),mats.wood,0,.75*s,0);mesh(t,new THREE.IcosahedronGeometry(1.2*s,1),M(0x28633c),0,2*s,0,1,1.2,1);t.position.set(x,0,z)}
+function house(x,z,scale=1){let h=new THREE.Group();world.add(h);box(h,6*scale,3.2*scale,5*scale,M(0xb68a61),0,1.6*scale,0);let r=mesh(h,new THREE.ConeGeometry(4.8*scale,2.3*scale,4),M(0x803d31),0,4.25*scale,0);r.rotation.y=Math.PI/4;box(h,1*scale,2*scale,.12*scale,M(0x4b2b1e),0,1*scale,2.55*scale);for(let s of [-1,1]){box(h,.8*scale,.8*scale,.08*scale,M(0x7db5d1),s*1.7*scale,2*scale,2.56*scale)}h.position.set(x,0,z)}
+function clearWorld(){while(world.children.length)world.remove(world.children[0]);enemyObjects=[];currentEnemy=null}
+function makeSlime(x,z){let g=new THREE.Group();world.add(g);let green=M(0x4fca7a,.22),eye=M(0xffffff),pupil=M(0x17202a);mesh(g,new THREE.SphereGeometry(.82,32,24),green,0,.7,0,1.18,.86,1);mesh(g,new THREE.SphereGeometry(.36,24,18),M(0x8af0a2,.2),-.38,1.28,-.08,.8,.55,.8);for(let s of [-1,1]){mesh(g,new THREE.SphereGeometry(.1,14,12),eye,s*.29,.88,.68);mesh(g,new THREE.SphereGeometry(.045,12,10),pupil,s*.29,.88,.76)}g.position.set(x,0,z);g.userData={name:'スライム',hp:60,max:60,damage:8,reward:12};enemyObjects.push(g);return g}
+function makeGoblin(x,z){let g=new THREE.Group();world.add(g);let body=makeHumanoid(g,'goblin');body.scale.set(1.18,1.1,1.18);mesh(g,new THREE.ConeGeometry(.18,.42,5),M(0x42683e),-.22,2.32,0);mesh(g,new THREE.ConeGeometry(.18,.42,5),M(0x42683e),.22,2.32,0);g.position.set(x,0,z);g.userData={name:'ゴブリン',hp:100,max:100,damage:14,reward:25};enemyObjects.push(g);return g}
+function makeKnight(x,z){let g=new THREE.Group();world.add(g);let b=makeHumanoid(g,'goblin');b.scale.set(1.35,1.3,1.35);g.position.set(x,0,z);g.userData={name:'闇の騎士',hp:220,max:220,damage:22,reward:80};enemyObjects.push(g);return g}
+function buildStage(n){clearWorld();stage=n;inTown=false;document.getElementById('stage').textContent=n;document.getElementById('mission').textContent=['','目的：草原のスライムを倒そう','目的：森のゴブリンを倒そう','目的：遺跡の闇の騎士を倒そう','目的：火山の守護竜に挑もう'][Math.min(n,4)]||'目的：新たな冒険へ';ground.material=M([0x527e42,0x345f36,0x827a68,0x5c3e32][(n-1)%4]);for(let i=0;i<48;i++){let x=(Math.random()-.5)*115,z=(Math.random()-.5)*115;if(Math.hypot(x,z)>13)tree(x,z,.75+Math.random()*.5)}
+ if(n===1){house(-12,-18,.9);house(14,-26,.7);makeSlime(5,-13);makeSlime(-7,-20);makeSlime(12,-8)}
+ if(n===2){for(let i=0;i<9;i++)makeGoblin((Math.random()-.5)*32,-12-Math.random()*30);for(let i=0;i<5;i++)tree((Math.random()-.5)*30,-15-Math.random()*25,1.4)}
+ if(n===3){for(let i=0;i<4;i++)box(world,4,3,4,M(0x6d6b68),(Math.random()-.5)*25,1.5,-15-Math.random()*25);makeKnight(4,-18);makeGoblin(-8,-12);makeGoblin(11,-28)}
+ if(n>=4){for(let i=0;i<12;i++){let rock=mesh(world,new THREE.DodecahedronGeometry(1.8),M(0x4c3d38), (Math.random()-.5)*35,.7,-15-Math.random()*35);rock.scale.y=1.5}let dragon=makeKnight(0,-23);dragon.userData.name='火山の守護竜';dragon.userData.hp=360;dragon.userData.max=360;dragon.userData.damage=28;dragon.scale.set(1.9,1.8,1.9)}
+ hero.position.set(0,0,5);refreshTarget();
+}
+function buildTown(){clearWorld();inTown=true;ground.material=M(0x9d927d);let road=mesh(world,new THREE.PlaneGeometry(12,100),mats.path,0,.03,-15);road.rotation.x=-Math.PI/2;for(let i=0;i<8;i++){let z=-48+i*13;house(-13,z,.9);house(14,z,.9);box(world,1,3,1,M(0x6d4b30),-4,1.5,z);mesh(world,new THREE.SphereGeometry(.45,16,12),M(0xffd66b),-4,3.3,z)}house(0,-52,1.5);document.getElementById('mission').textContent='王都：武器屋で装備を整えよう';hero.position.set(0,0,5);refreshTarget()}
+function refreshTarget(){currentEnemy=enemyObjects.find(e=>e.visible)||null}
+function updateCamera(){let target=hero.position.clone().add(new THREE.Vector3(0,third?1.65:2.02,0));if(third){camera.position.set(target.x+Math.sin(yaw)*6,target.y+1.4+pitch*3,target.z+Math.cos(yaw)*6);camera.lookAt(target)}else{camera.position.copy(target);camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch}}
+function openMenu(title,items){document.getElementById('menuTitle').textContent=title;let c=document.getElementById('menuContent');c.innerHTML='';items.forEach(it=>{let b=document.createElement('button');b.textContent=it.label;b.onclick=it.action;c.appendChild(b)});document.getElementById('menus').style.display='block'}
+document.getElementById('close').onclick=()=>document.getElementById('menus').style.display='none';
+document.getElementById('stageBtn').onclick=()=>openMenu('ステージ選択',[{label:'🌿 はじまりの草原',action:()=>{buildStage(1);hide()}},{label:'🌲 深緑の森',action:()=>{buildStage(2);hide()}},{label:'🏛 古代遺跡',action:()=>{buildStage(3);hide()}},{label:'🌋 灼熱の火山',action:()=>{buildStage(4);hide()}}]);
+function hide(){document.getElementById('menus').style.display='none'}
+document.getElementById('weaponBtn').onclick=()=>openMenu('武器屋・装備',[...weapons.map((w,i)=>({label:`${w.name}　攻撃力 ${w.damage}${i>weaponIndex?'　🪙 '+[0,0,60,120][i]: '　装備'}`,action:()=>{if(i<=weaponIndex||gold>=[0,0,60,120][i]){if(i>weaponIndex){gold-=[0,0,60,120][i];document.getElementById('gold').textContent=gold}equipWeapon(i);hide()}}})),{label:'街に戻る',action:()=>{buildTown();hide()}}]);
+document.getElementById('townBtn').onclick=()=>{buildTown();hide()};
+document.getElementById('view').onclick=()=>{third=!third;document.getElementById('view').textContent=third?'👁 三人称':'👁 一人称'};
+document.getElementById('attack').onclick=()=>{if(!currentEnemy||!currentEnemy.visible){document.getElementById('status').textContent='近くに敵がいないよ';return}if(hero.position.distanceTo(currentEnemy.position)<5){currentEnemy.userData.hp-=weapons[weaponIndex].damage;if(currentEnemy.userData.hp<=0){currentEnemy.visible=false;gold+=currentEnemy.userData.reward;document.getElementById('gold').textContent=gold;document.getElementById('status').textContent=currentEnemy.userData.name+'を倒した！';refreshTarget()}else document.getElementById('status').textContent=currentEnemy.userData.name+' HP '+currentEnemy.userData.hp}else document.getElementById('status').textContent='敵に近づこう！'};
+document.getElementById('heal').onclick=()=>{hp=Math.min(100,hp+30);document.getElementById('hp').textContent=hp};
+function stick(id){let el=document.getElementById(id),knob=el.querySelector('.knob'),v={x:0,y:0},pid=null;function set(e){let r=el.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2,max=r.width*.32,l=Math.hypot(dx,dy)||1,k=Math.min(1,max/l);v={x:dx*k/max,y:dy*k/max};knob.style.transform=`translate(${v.x*max}px,${v.y*max}px)`}el.addEventListener('pointerdown',e=>{pid=e.pointerId;el.setPointerCapture(pid);set(e)});el.addEventListener('pointermove',e=>{if(pid===e.pointerId)set(e)});function end(e){if(pid!==e.pointerId)return;pid=null;v={x:0,y:0};knob.style.transform=''}el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);return()=>v}
+let move=stick('move'),look=stick('look');let last=performance.now();
+function loop(t){requestAnimationFrame(loop);let dt=Math.min((t-last)/1000,.04);last=t;let mv=move(),lk=look();yaw-=lk.x*dt*2.4;pitch=THREE.MathUtils.clamp(pitch-lk.y*dt*1.7,-1.1,.75);let f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),v=f.multiplyScalar(-mv.y).add(r.multiplyScalar(mv.x));if(v.length()>1)v.normalize();hero.position.addScaledVector(v,dt*5.2);if(v.lengthSq()>.001)hero.rotation.y=Math.atan2(v.x,v.z);
+ enemyObjects.forEach(e=>{if(!e.visible)return;let d=hero.position.distanceTo(e.position);if(d<13&&d>2.4){let dir=hero.position.clone().sub(e.position);dir.y=0;dir.normalize();e.position.addScaledVector(dir,dt*.75);e.rotation.y=Math.atan2(dir.x,dir.z)}else if(d<=2.4&&Math.random()<dt*.5){hp=Math.max(0,hp-e.userData.damage);document.getElementById('hp').textContent=hp}});
+ updateCamera();renderer.render(scene,camera)}
+buildStage(1);requestAnimationFrame(loop);
+let swipe=null;renderer.domElement.addEventListener('pointerdown',e=>{if(e.target===renderer.domElement)swipe={x:e.clientX,y:e.clientY,id:e.pointerId}});renderer.domElement.addEventListener('pointermove',e=>{if(swipe&&swipe.id===e.pointerId){yaw-=(e.clientX-swipe.x)*.006;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-swipe.y)*.006,-1.1,.75);swipe.x=e.clientX;swipe.y=e.clientY}});renderer.domElement.addEventListener('pointerup',()=>swipe=null);renderer.domElement.addEventListener('pointercancel',()=>swipe=null);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+})();
+</script></body></html>
